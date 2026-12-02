@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>Sreality shortlist</title>
+  <style>
+    :root {
+      --paper: #f6f5ef;
+      --surface: #fffefa;
+      --ink: #203c32;
+      --muted: #5c6860;
+      --line: #d7dcd2;
+      --accent: #265a43;
+      --soft: #e8eee4;
+      --warning: #805125;
+      --warning-bg: #f8eddb;
+      --error: #a02b2b;
+      font: 15px/1.5 "Segoe UI", Arial, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      accent-color: var(--accent);
+      scrollbar-color: #9aa89a var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    ::selection { background: #d1e4c9; color: var(--ink); }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    button, input, select, textarea { font: inherit; }
+    button, select, input, textarea { border: 1px solid var(--line); border-radius: 6px; }
+    button { cursor: pointer; padding: 10px 17px; color: var(--ink); background: var(--surface); font-weight: 600; }
+    button:hover { background: var(--soft); border-color: #96a68f; }
+    button.primary { color: white; background: var(--accent); border-color: var(--accent); }
+    button.primary:hover { background: #1c4633; }
+    button:disabled, input:disabled { opacity: .6; cursor: not-allowed; }
+    a { color: var(--accent); text-underline-offset: 4px; }
+    a:hover { color: #122e20; }
+    input, select, textarea { width: 100%; padding: 10px 11px; background: var(--surface); color: var(--ink); min-width: 0; }
+    input, textarea { caret-color: var(--accent); }
+    input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+    input[type="number"] { font-variant-numeric: tabular-nums; }
+    label { display: block; font-size: .82rem; font-weight: 600; margin-bottom: 6px; }
+    h1, h2, p { margin: 0; }
+    h1 { font: 400 clamp(2.4rem, 5vw, 4.2rem)/1.08 Georgia, "Times New Roman", serif; letter-spacing: -.035em; text-wrap: balance; }
+    h2 { font-size: 1.05rem; font-weight: 600; }
+    [hidden] { display: none !important; }
+    .wrap { max-width: 1440px; margin: auto; padding: 0 42px; }
+    .masthead { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-top: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 1.08rem; font-weight: 650; letter-spacing: -.02em; }
+    .brand svg { width: 28px; height: 28px; }
+    .local { color: var(--muted); font-size: .83rem; }
+    .intro { padding: 40px 0 28px; }
+    .intro p { color: var(--muted); margin-top: 14px; max-width: 68ch; }
+    .import-panel { background: var(--surface); border: 1px dashed #99ab93; border-radius: 10px; padding: 25px 28px; margin-bottom: 30px; }
+    body.dragging .import-panel { border-color: var(--accent); background: var(--soft); outline: 3px solid #b2c7a6; }
+    .import-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+    .import-row p { color: var(--muted); font-size: .9rem; margin-top: 5px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    details { margin-top: 17px; }
+    summary { cursor: pointer; color: var(--accent); width: fit-content; font-weight: 600; font-size: .87rem; }
+    textarea { min-height: 150px; resize: vertical; font: .85rem/1.5 Consolas, monospace; margin-bottom: 10px; }
+    .paste-content { margin-top: 16px; }
+    .error { color: var(--error); margin-top: 14px; font-weight: 600; overflow-wrap: anywhere; }
+    .source { color: var(--muted); font-size: .85rem; margin-top: 14px; overflow-wrap: anywhere; }
+    .layout { display: grid; grid-template-columns: 235px minmax(0, 1fr); gap: 35px; align-items: start; padding-bottom: 48px; }
+    aside { border-top: 2px solid var(--ink); padding-top: 16px; }
+    .filter-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 21px; }
+    .text-button { padding: 3px 0; border: 0; background: none; font-size: .83rem; color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+    .text-button:hover { background: none; }
+    .field { margin-bottom: 18px; }
+    .field small { display: block; margin-top: 6px; font-size: .78rem; color: var(--muted); }
+    .filter-note { font-size: .82rem; color: var(--muted); padding-top: 17px; border-top: 1px solid var(--line); }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 0 0 17px; border-bottom: 1px solid var(--line); min-height: 64px; }
+    .count { font-size: 1.1rem; font-weight: 600; }
+    .sort { display: flex; align-items: center; gap: 10px; }
+    .sort label { margin: 0; white-space: nowrap; color: var(--muted); }
+    .sort select { width: auto; max-width: 230px; }
+    .results { display: grid; gap: 0; }
+    .listing { display: grid; grid-template-columns: minmax(0, 1fr) 205px; column-gap: 28px; padding: 26px 0; border-bottom: 1px solid var(--line); }
+    .listing h2 { font: 400 1.65rem/1.2 Georgia, "Times New Roman", serif; overflow-wrap: anywhere; }
+    .listing h2 a { color: var(--ink); text-decoration-thickness: 1px; }
+    .locality { color: var(--muted); font-size: .86rem; margin: 6px 0 13px; }
+    .facts { display: flex; flex-wrap: wrap; gap: 7px 17px; font-size: .87rem; align-items: baseline; }
+    .fact { color: var(--muted); }
+    .fact strong { color: var(--ink); font-weight: 600; }
+    .note { max-width: 72ch; font-size: .85rem; color: var(--muted); margin-top: 14px; overflow-wrap: anywhere; }
+    .price { text-align: right; font-variant-numeric: tabular-nums; }
+    .amount { display: block; font-size: 1.55rem; font-weight: 650; letter-spacing: -.035em; line-height: 1.25; }
+    .period { display: block; color: var(--muted); font-size: .77rem; margin: 3px 0 13px; }
+    .fees { font-size: .84rem; color: var(--muted); }
+    .subtotal { font-size: .87rem; margin-top: 8px; font-weight: 600; }
+    .badge { display: inline-block; font-size: .74rem; padding: 3px 8px; border-radius: 4px; font-weight: 600; }
+    .badge.garage { color: #245033; background: var(--soft); }
+    .badge.warning { color: var(--warning); background: var(--warning-bg); margin-top: 12px; }
+    .empty { padding: 65px 20px; text-align: center; }
+    .empty h2 { font: 400 1.8rem Georgia, serif; margin-bottom: 10px; }
+    .empty p { color: var(--muted); max-width: 48ch; margin: 0 auto 18px; }
+    .result-note { color: var(--muted); font-size: .8rem; padding-top: 13px; }
+    footer { border-top: 1px solid var(--line); padding: 20px 0 28px; color: var(--muted); font-size: .78rem; }
+    @media (max-width: 900px) {
+      .wrap { padding-left: 24px; padding-right: 24px; }
+      .layout { grid-template-columns: 195px minmax(0, 1fr); gap: 25px; }
+      .listing { grid-template-columns: minmax(0, 1fr); }
+      .price { text-align: left; margin-top: 18px; }
+      .amount, .period { display: inline; }
+      .period { margin-left: 7px; }
+      .fees { margin-top: 6px; }
+    }
+    @media (max-width: 620px) {
+      .wrap { padding-left: 18px; padding-right: 18px; }
+      .masthead { padding-top: 18px; padding-bottom: 18px; }
+      .local { max-width: 12ch; text-align: right; }
+      .intro { padding-top: 30px; }
+      .import-panel { padding: 20px; }
+      .import-row { align-items: flex-start; flex-direction: column; gap: 16px; }
+      .layout { display: block; }
+      #filters { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+      .field:first-child, .filter-note { grid-column: 1 / -1; }
+      .toolbar { align-items: flex-start; flex-direction: column; gap: 12px; padding-top: 22px; }
+      .sort { width: 100%; }
+      .sort select { flex: 1; max-width: none; }
+      .listing h2 { font-size: 1.5rem; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      button, a { transition: background-color 140ms ease-out, color 140ms ease-out; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="masthead">
+      <div class="brand">
+        <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 13 14 4l11 9M6 11v13h16V11M11 24v-8h6v8"/></svg>
+        Sreality shortlist
+      </div>
+      <span class="local">Offline. Your data stays here.</span>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>A little closer to home.</h1>
+        <p>Compare the space, the rent, and the small print. Open a Sreality JSON snapshot to build a clearer shortlist.</p>
+      </section>
+      <section class="import-panel" aria-label="Import listings">
+        <div class="import-row">
+          <div>
+            <h2 id="import-title">Bring your listings.</h2>
+            <p>Drop a JSON file anywhere on this page, or choose one below. No upload, account, or installation.</p>
+          </div>
+          <div class="actions">
+            <button type="button" class="primary" id="choose">Open JSON file</button>
+            <input id="file" type="file" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <details id="paste-panel">
+          <summary>Or paste JSON</summary>
+          <div class="paste-content">
+            <label for="json">Snapshot object or listings array</label>
+            <textarea id="json" spellcheck="false" placeholder='{"retrievedAt": "...", "listings": [...]}'></textarea>
+            <button type="button" id="load-paste">Load pasted JSON</button>
+          </div>
+        </details>
+        <p class="error" id="error" role="alert" hidden></p>
+        <p class="source" id="source" hidden></p>
+      </section>
+      <div class="layout">
+        <aside aria-label="Listing filters">
+          <div class="filter-heading"><h2>Make it yours</h2><button class="text-button" id="reset" type="button">Reset filters</button></div>
+          <form id="filters">
+            <div class="field">
+              <label for="search">Search listings</label>
+              <input id="search" type="search" placeholder="Street, district, or a detail">
+            </div>
+            <div class="field"><label for="district">Location</label><select id="district"><option value="">All locations</option></select></div>
+            <div class="field"><label for="layout">Layout</label><select id="layout"><option value="">All layouts</option></select></div>
+            <div class="field"><label for="currency">Currency</label><select id="currency"><option value="">All currencies</option></select></div>
+            <div class="field">
+              <label for="basis">Compare budget against</label>
+              <select id="basis"><option value="rent">Base rent</option><option value="subtotal">Rent + stated fees</option></select>
+            </div>
+            <div class="field">
+              <label for="budget">Maximum monthly budget</label>
+              <input id="budget" type="number" min="0" step="any" placeholder="No maximum" disabled>
+              <small id="budget-help">Load listings to select a currency.</small>
+            </div>
+            <div class="field"><label for="area">Minimum area (m²)</label><input id="area" type="number" min="0" step="any" placeholder="Any size"></div>
+            <div class="field">
+              <label for="fees">Monthly fees</label>
+              <select id="fees"><option value="">Any fee information</option><option value="known">Stated amount</option><option value="unknown">Unknown amount</option></select>
+            </div>
+            <div class="field">
+              <label for="garage">Garage</label>
+              <select id="garage"><option value="">Any garage information</option><option value="yes">Explicitly available</option><option value="no">Explicitly unavailable</option><option value="unknown">Unknown</option></select>
+            </div>
+            <p class="filter-note">Stated subtotals are not all-in quotes. Utilities, garage charges, and per-person fees may still be extra. Unknown costs are never treated as zero.</p>
+          </form>
+        </aside>
+        <section aria-label="Listings">
+          <div class="toolbar">
+            <p class="count" id="count" role="status" aria-live="polite">Ready when you are</p>
+            <div class="sort">
+              <label for="sort">Sort by</label>
+              <select id="sort">
+                <option value="original">Snapshot order</option>
+                <option value="rent-asc">Rent: low to high</option>
+                <option value="rent-desc">Rent: high to low</option>
+                <option value="subtotal-asc">Subtotal: low to high</option>
+                <option value="subtotal-desc">Subtotal: high to low</option>
+                <option value="area-desc">Area: largest first</option>
+                <option value="area-asc">Area: smallest first</option>
+                <option value="unit-asc">Rent / m²: low to high</option>
+                <option value="title">Street: A to Z</option>
+              </select>
+            </div>
+          </div>
+          <p class="result-note" id="result-note" hidden></p>
+          <div class="results" id="results"></div>
+          <div class="empty" id="empty">
+            <h2>Your next place starts here.</h2>
+            <p>Open a saved snapshot to see listings, compare costs, and narrow things down.</p>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer>Independent snapshot viewer, not affiliated with Sreality. Listing details reflect the saved snapshot, not live availability. Nothing is stored after you close this page.</footer>
+  </div>
+  <script>
+    "use strict";
+    const $ = id => document.getElementById(id);
+    const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
+    const collator = new Intl.Collator("cs", { sensitivity: "base", numeric: true });
+    const normalize = value => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const knownNumber = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
+    const MAX_BYTES = 10 * 1024 * 1024;
+    let listings = [];
+    let loaded = false;
+    let importVersion = 0;
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function safeLink(value) {
+      if (typeof value !== "string") throw new Error("Each listing needs a Sreality detail link.");
+      let url;
+      try { url = new URL(value); }
+      catch { throw new Error("A listing link is not a valid absolute URL."); }
+      if (url.protocol !== "https:" || !["www.sreality.cz", "sreality.cz"].includes(url.hostname) ||
+          url.port || url.username || url.password || !url.pathname.startsWith("/detail/")) {
+        throw new Error("Listing links must be HTTPS Sreality detail URLs.");
+      }
+      return url.href;
+    }
+
+    function parseSnapshot(text) {
+      let snapshot;
+      try { snapshot = JSON.parse(text); }
+      catch { throw new Error("This is not valid JSON. Choose a saved .json snapshot or check the pasted text."); }
+      const rows = Array.isArray(snapshot) ? snapshot : snapshot?.listings;
+      if (!Array.isArray(rows)) throw new Error('Expected a snapshot with a "listings" array, or a listings array.');
+      const parsed = rows.map((row, index) => {
+        try {
+          if (!row || typeof row !== "object" || Array.isArray(row) ||
+              typeof row.title !== "string" || !row.title.trim()) throw new Error("A nonempty title is required.");
+          for (const key of ["monthlyRent", "monthlyFees"]) {
+            if (row[key] != null && !knownNumber(row[key])) throw new Error(`${key} must be a nonnegative finite number or null.`);
+          }
+          for (const key of ["priceNote", "floor", "garageNote"]) {
+            if (row[key] != null && typeof row[key] !== "string") throw new Error(`${key} must be text or null.`);
+          }
+          if (row.currency != null && (typeof row.currency !== "string" || !/^[A-Z]{3}$/.test(row.currency))) {
+            throw new Error("currency must be a three-letter uppercase code or null.");
+          }
+          if (row.garageAvailable != null && typeof row.garageAvailable !== "boolean") {
+            throw new Error("garageAvailable must be true, false, or null.");
+          }
+          const title = row.title.trim();
+          const parts = title.split(" - ");
+          const property = parts.shift();
+          const address = parts.join(" - ");
+          const layout = property.match(/\b\d+\s*\+\s*(?:kk|\d+)\b/i)?.[0].replace(/\s/g, "") || "";
+          const areaMatch = property.match(/(\d+(?:[.,]\d+)?)\s*m[²2]/i);
+          const area = areaMatch ? Number(areaMatch[1].replace(",", ".")) : null;
+          const district = address.includes(",") ? address.slice(address.indexOf(",") + 1).trim() : address;
+          return {
+            ...row, title, link: safeLink(row.link), index, layout, area, district,
+            street: address ? address.split(",")[0].trim() : title,
+            locality: address.includes(",") ? address.slice(address.indexOf(",") + 1).trim() : "",
+            monthlyRent: row.monthlyRent ?? null, monthlyFees: row.monthlyFees ?? null,
+            currency: row.currency ?? null, garageAvailable: row.garageAvailable ?? null,
+            search: normalize([title, row.priceNote, row.floor, row.garageNote].filter(Boolean).join(" "))
+          };
+        } catch (error) {
+          throw new Error(`Listing ${index + 1}: ${error.message}`);
+        }
+      });
+      return { snapshot: Array.isArray(snapshot) ? {} : snapshot, parsed };
+    }
+
+    function showError(message) {
+      $("error").textContent = message + (loaded ? " Your previous snapshot is still displayed." : "");
+      $("error").hidden = false;
+    }
+
+    function setOptions(id, values, placeholder) {
+      const select = $(id);
+      select.replaceChildren(new Option(placeholder, ""));
+      [...new Set(values.filter(Boolean))].sort(collator.compare).forEach(value => select.add(new Option(value, value)));
+    }
+
+    function updateBudget() {
+      const currency = $("currency").value;
+      $("budget").disabled = !currency || currency === "unknown";
+      if ($("budget").disabled) $("budget").value = "";
+      $("budget-help").textContent = currency && currency !== "unknown"
+        ? `Budget in ${currency}. Listings with an unknown compared cost are excluded.`
+        : "Choose a known currency to filter by budget.";
+    }
+
+    function resetFilters() {
+      $("filters").reset();
+      const currencies = [...new Set(listings.map(row => row.currency).filter(Boolean))];
+      if (currencies.length === 1 && listings.every(row => row.currency)) $("currency").value = currencies[0];
+      updateBudget();
+      render();
+    }
+
+    function loadText(text, name) {
+      try {
+        if (new Blob([text]).size > MAX_BYTES) throw new Error("The file is too large. Use a JSON snapshot smaller than 10 MB.");
+        const { snapshot, parsed } = parseSnapshot(text);
+        listings = parsed;
+        loaded = true;
+        setOptions("district", listings.map(row => row.district), "All locations");
+        setOptions("layout", listings.map(row => row.layout), "All layouts");
+        setOptions("currency", listings.map(row => row.currency), "All currencies");
+        if (listings.some(row => !row.currency)) $("currency").add(new Option("Unknown currency", "unknown"));
+        $("sort").value = "original";
+        resetFilters();
+        $("import-title").textContent = "A fresh perspective.";
+        $("error").hidden = true;
+        const date = typeof snapshot.retrievedAt === "string" ? new Date(snapshot.retrievedAt) : null;
+        const dateText = date && Number.isFinite(date.getTime()) ? ` · Retrieved ${date.toLocaleString()}` : "";
+        $("source").textContent = `${name} · ${listings.length} listings${dateText}`;
+        $("source").hidden = false;
+        $("paste-panel").open = false;
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    async function loadFile(file) {
+      if (!file) return;
+      const version = ++importVersion;
+      if (file.size > MAX_BYTES) { showError("The file is too large. Use a JSON snapshot smaller than 10 MB."); return; }
+      $("choose").textContent = "Reading file…";
+      $("choose").disabled = true;
+      try {
+        const text = await file.text();
+        if (version === importVersion) loadText(text, file.name);
+      } catch (error) {
+        if (version === importVersion) showError(`Could not read the file: ${error.message}`);
+      } finally {
+        if (version === importVersion) {
+          $("choose").disabled = false;
+          $("choose").textContent = "Open JSON file";
+          $("file").value = "";
+        }
+      }
+    }
+
+    function subtotal(row) {
+      if (row.monthlyRent === null || row.monthlyFees === null) return null;
+      const total = row.monthlyRent + row.monthlyFees;
+      return Number.isFinite(total) ? total : null;
+    }
+
+    function money(value, currency) {
+      return value === null ? "Unknown" : `${number.format(value)} ${currency || "(currency unknown)"}`;
+    }
+
+    function numericCompare(a, b, getValue, descending, currencyAware) {
+      const av = getValue(a), bv = getValue(b);
+      if (av === null || bv === null) return av === bv ? a.index - b.index : av === null ? 1 : -1;
+      if (currencyAware && a.currency !== b.currency) {
+        if (!a.currency || !b.currency) return !a.currency ? 1 : -1;
+        return collator.compare(a.currency, b.currency);
+      }
+      return (descending ? bv - av : av - bv) || a.index - b.index;
+    }
+
+    function listingCard(row, duplicate) {
+      const article = element("article", "listing");
+      const content = element("div");
+      const heading = element("h2");
+      const link = element("a", "", row.street);
+      link.href = row.link;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.setAttribute("aria-label", `${row.title} (opens in a new tab)`);
+      heading.append(link);
+      content.append(heading);
+      if (row.locality) content.append(element("p", "locality", row.locality));
+      const facts = element("div", "facts");
+      const addFact = (label, value) => {
+        const fact = element("span", "fact");
+        fact.append(`${label} `, element("strong", "", value));
+        facts.append(fact);
+      };
+      addFact("Layout", row.layout || "unknown");
+      addFact("Area", row.area === null ? "unknown" : `${number.format(row.area)} m²`);
+      addFact("Floor", row.floor || "unknown");
+      if (row.garageAvailable === true) facts.append(element("span", "badge garage", "Garage offered"));
+      else addFact("Garage", row.garageAvailable === false ? "not available" : "unknown");
+      content.append(facts);
+      if (row.priceNote) content.append(element("p", "note", row.priceNote));
+      if (row.garageNote) content.append(element("p", "note", `Garage: ${row.garageNote}`));
+      if (duplicate) content.append(element("span", "badge warning", "Similar title in this snapshot · check for duplicates"));
+      const price = element("div", "price");
+      price.append(element("span", "amount", money(row.monthlyRent, row.currency)));
+      price.append(element("span", "period", "base rent / month"));
+      price.append(element("p", "fees", row.monthlyFees === null ? "Monthly fees unknown" : `+ ${money(row.monthlyFees, row.currency)} stated fees`));
+      const total = subtotal(row);
+      if (total !== null) price.append(element("p", "subtotal", `${money(total, row.currency)} subtotal`));
+      if (row.area > 0 && row.monthlyRent !== null) price.append(element("p", "fees", `${money(row.monthlyRent / row.area, row.currency)} / m² rent`));
+      if (row.monthlyFees === null) price.append(element("span", "badge warning", "Incomplete cost"));
+      article.append(content, price);
+      return article;
+    }
+
+    function render() {
+      if (!loaded) return;
+      const query = normalize($("search").value.trim());
+      const district = $("district").value, layout = $("layout").value, currency = $("currency").value;
+      const budget = $("budget").value === "" ? null : Number($("budget").value);
+      const area = $("area").value === "" ? null : Number($("area").value);
+      const fees = $("fees").value, garage = $("garage").value;
+      const getCost = $("basis").value === "subtotal" ? subtotal : row => row.monthlyRent;
+      const filtered = listings.filter(row => {
+        if (query && !row.search.includes(query)) return false;
+        if (district && row.district !== district || layout && row.layout !== layout) return false;
+        if (currency && (currency === "unknown" ? row.currency !== null : row.currency !== currency)) return false;
+        if (budget !== null && (getCost(row) === null || getCost(row) > budget)) return false;
+        if (area !== null && (row.area === null || row.area < area)) return false;
+        if (fees === "known" && row.monthlyFees === null || fees === "unknown" && row.monthlyFees !== null) return false;
+        if (garage === "yes" && row.garageAvailable !== true || garage === "no" && row.garageAvailable !== false ||
+            garage === "unknown" && row.garageAvailable !== null) return false;
+        return true;
+      });
+      const sort = $("sort").value;
+      const getters = {
+        rent: row => row.monthlyRent, subtotal,
+        area: row => row.area,
+        unit: row => row.area > 0 && row.monthlyRent !== null ? row.monthlyRent / row.area : null
+      };
+      if (sort === "title") filtered.sort((a, b) => collator.compare(a.street, b.street) || a.index - b.index);
+      else if (sort !== "original") {
+        const [key, direction] = sort.split("-");
+        filtered.sort((a, b) => numericCompare(a, b, getters[key], direction === "desc", key !== "area"));
+      }
+      const titles = new Map();
+      listings.forEach(row => titles.set(normalize(row.title), (titles.get(normalize(row.title)) || 0) + 1));
+      const fragment = document.createDocumentFragment();
+      filtered.forEach(row => fragment.append(listingCard(row, titles.get(normalize(row.title)) > 1)));
+      $("results").replaceChildren(fragment);
+      $("count").textContent = `${filtered.length} of ${listings.length} listings`;
+      $("empty").hidden = filtered.length > 0;
+      $("empty").replaceChildren(
+        element("h2", "", listings.length ? "A little too specific?" : "An empty snapshot."),
+        element("p", "", listings.length ? "Try a wider budget or fewer filters. Missing costs and sizes are excluded when those filters are active." : "This file contains no listings. Open another snapshot to compare flats.")
+      );
+      if (listings.length) {
+        const reset = element("button", "", "Clear filters");
+        reset.type = "button";
+        reset.addEventListener("click", resetFilters);
+        $("empty").append(reset);
+      }
+      $("result-note").hidden = false;
+      $("result-note").textContent = `${filtered.filter(row => row.monthlyFees === null).length} with unknown fees · ${filtered.filter(row => row.garageAvailable === true).length} with a garage offered. Unknown values sort last; prices in different currencies are grouped, not converted. Area and layout are read from listing titles.`;
+    }
+
+    $("choose").addEventListener("click", () => $("file").click());
+    $("file").addEventListener("change", event => loadFile(event.target.files[0]));
+    $("load-paste").addEventListener("click", () => {
+      ++importVersion;
+      $("choose").disabled = false;
+      $("choose").textContent = "Open JSON file";
+      loadText($("json").value, "Pasted JSON");
+    });
+    $("filters").addEventListener("submit", event => event.preventDefault());
+    $("filters").addEventListener("input", event => {
+      if (event.target.id === "currency") updateBudget();
+      render();
+    });
+    $("sort").addEventListener("change", render);
+    $("reset").addEventListener("click", resetFilters);
+    let dragDepth = 0;
+    document.addEventListener("dragenter", event => {
+      if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+      event.preventDefault();
+      dragDepth++;
+      document.body.classList.add("dragging");
+    });
+    document.addEventListener("dragover", event => {
+      if (Array.from(event.dataTransfer.types).includes("Files")) event.preventDefault();
+    });
+    document.addEventListener("dragleave", () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (!dragDepth) document.body.classList.remove("dragging");
+    });
+    document.addEventListener("drop", event => {
+      if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+      event.preventDefault();
+      dragDepth = 0;
+      document.body.classList.remove("dragging");
+      if (event.dataTransfer.files.length !== 1) showError("Drop one JSON file at a time.");
+      else loadFile(event.dataTransfer.files[0]);
+    });
+  </script>
+</body>
+</html>
