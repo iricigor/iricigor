@@ -175,7 +175,7 @@ function shadeRepository(value) {
         return `rgb(${[5, 3, 1].map(channel).join(" ")})`;
     };
     for (const [name, brightness] of [
-        ["dark-start", 0.075], ["dark-end", 0.15], ["light-start", 0.82], ["light-end", 0.90],
+        ["dark-start", 0.045], ["dark-end", 0.24], ["light-start", 0.72], ["light-end", 0.90],
     ]) document.documentElement.style.setProperty(`--repo-${name}`, color(brightness));
 }
 function setRefreshing(value) {
@@ -277,6 +277,14 @@ function render(value) {
                 groupTitle.append(summary);
             }
             heading.append(groupTitle);
+            if (item.parent) {
+                const external = link(item.parent, "↗");
+                external.className = "epic-link";
+                external.title = `Open ${parentIdentity}#${item.parent.number} in browser`;
+                external.setAttribute("aria-label", external.title);
+                external.addEventListener("click", event => event.stopPropagation());
+                heading.append(external);
+            }
             details.append(heading);
             const list = document.createElement("ul");
             if (item.parent) list.className = "children";

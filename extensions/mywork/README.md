@@ -44,6 +44,9 @@ These are issue-state counts, not a mapping of arbitrary workflow statuses.
 Parent headers and ticket rows start with `#number` and the title.
 Repository-qualified identities remain available on hover and in ticket
 screen-reader labels; ticket tooltips also retain any displayed status.
+Hover or focus an Epic header to reveal its external-link arrow at the far
+right. It opens the Epic in the browser without expanding or collapsing the
+section; on touch screens the arrow stays visible.
 
 Linked PRs come from Project PR field values and issue timeline connections/
 closing references, not arbitrary title/body mentions. Open, draft, closed
@@ -62,7 +65,9 @@ the current source, not a new inferred Project.
 
 The background uses a stable hash of the case-insensitive host and repository
 name to choose only the hue. All shades share 24% HSV saturation and fixed
-dark-to-light brightness stops (7.5%–15% in dark mode, 82%–90% in light mode).
+dark-to-light brightness stops (4.5%–24% in dark mode, 72%–90% in light mode).
+The gradient runs at 45 degrees from the darker top-left corner to the lighter
+bottom-right corner (CSS `135deg`), across the full canvas.
 Project sources use the Project identity, independent of the selected view.
 
 Errors retain the previous scope-labeled data and mark it stale. Data is only

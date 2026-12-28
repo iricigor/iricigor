@@ -337,7 +337,7 @@ test("one header search and clear button filter across groups without repeating 
     result.items[2].labels = [];
     const page = await mountPage(result);
     const [root, parent] = page.elements.items.children;
-    assert.equal(parent.children[0].children.length, 1, "epic header contains only its title and totals");
+    assert.equal(parent.children[0].children.length, 2, "epic header contains its title and external link, not filter controls");
     const search = page.elements["ticket-search"];
     search.value = "UNIQUE ROOT"; search.handlers.input();
     assert.equal(parent.hidden, true);
@@ -370,6 +370,23 @@ test("one header search and clear button filter across groups without repeating 
     assert.equal(reload.disabled, false);
 });
 
+test("Epic external links use the parent URL and do not propagate clicks to the section header", async () => {
+    const result = await loadWork(config, fixtureRun([issue("1")]));
+    result.items[0].parent = { id: "parent", number: 9, title: "Parent", url: `${source}/issues/9` };
+    const page = await mountPage(result);
+    const external = page.elements.items.children[0].children[0].children[1];
+    assert.equal(external.href, `${source}/issues/9`);
+    assert.equal(external.target, "_blank");
+    assert.equal(external.rel, "noopener noreferrer");
+    assert.equal(external.attributes["aria-label"], "Open acme/widget#9 in browser");
+    let stopped = false;
+    external.handlers.click({ stopPropagation() { stopped = true; } });
+    assert.equal(stopped, true);
+    result.items[0].parent.url = "https://unrelated.example.com/issues/9";
+    page.events.onmessage({ data: JSON.stringify(result) });
+    assert.equal(page.elements.items.children[0].children[0].children[1].href, undefined);
+});
+
 test("Epic header display removes the fire Epic prefix with optional whitespace, without changing titles", async () => {
     const titles = ["🔥 Epic: Search", "🔥Epic:Search", " 🔥  Epic :  Search  ", "🔥 Epic:Search",
         "🔥Epic : Search", "Ordinary Epic: Search", "Search 🔥 Epic: elsewhere"];
@@ -396,7 +413,7 @@ test("repository shading changes only HSV hue and keeps fixed dark-to-light brig
     const verifyStops = values => values.forEach((channels, index) => {
         const max = Math.max(...channels), min = Math.min(...channels);
         assert(Math.abs((max - min) / max - 0.24) < 0.0001);
-        assert(Math.abs(max / 255 - [0.075, 0.15, 0.82, 0.90][index]) < 0.00001);
+        assert(Math.abs(max / 255 - [0.045, 0.24, 0.72, 0.90][index]) < 0.00001);
     });
     verifyStops(original);
     page.events.onmessage({ data: JSON.stringify({ ...result, url: source.toUpperCase() }) });
