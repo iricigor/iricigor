@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "commands": [
+    { "name": "mywork", "description": "Open personal read-only GitHub work. Optionally supply a repository or Project URL." }
+  ],
+  "canvases": [
+    {
+      "id": "personal-mywork",
+      "displayName": "My work",
+      "description": "Read-only GitHub issues and Project work grouped by native parent, with source, assignment, PR, status and label filters.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "source": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "actions": [
+        {
+          "name": "refresh",
+          "description": "Refresh the explicitly selected source and scope without changing local filters.",
+          "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        }
+      ]
+    }
+  ]
+}
