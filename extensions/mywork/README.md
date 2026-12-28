@@ -41,7 +41,8 @@ optional whitespace around the fire symbol, `Epic` and colon.
 Headers show totals/open/closed counts for **all direct native children**,
 including children outside the selected source or assignment filter.
 These are issue-state counts, not a mapping of arbitrary workflow statuses.
-Parent and row identities are repository-qualified.
+Parent headers start with `#number` and the title; hover for the
+repository-qualified identity. Row identities remain repository-qualified.
 
 Linked PRs come from Project PR field values and issue timeline connections/
 closing references, not arbitrary title/body mentions. Open, draft, closed

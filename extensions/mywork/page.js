@@ -251,8 +251,9 @@ function render(value) {
             const heading = text("summary", "", item.parent ? "epic-heading" : "unparented-heading");
             const parentIdentity = item.parent ? new URL(item.parent.url).pathname.split("/").slice(1, 3).join("/") : "";
             const title = item.parent?.title.replace(/^\s*🔥\s*Epic\s*:\s*/iu, "").trim();
-            const name = item.parent ? `${parentIdentity}#${item.parent.number} ${title}` : "No parent issue";
+            const name = item.parent ? `#${item.parent.number} ${title}` : "No parent issue";
             const groupTitle = text("span", name, "group-title");
+            if (item.parent) groupTitle.title = `${parentIdentity}${name}`;
             if (item.parent?.summary) {
                 const { total, done } = item.parent.summary;
                 const open = total - done;

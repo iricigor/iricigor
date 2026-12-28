@@ -356,7 +356,8 @@ test("Epic header display removes the fire Epic prefix with optional whitespace,
     const page = await mountPage(result);
     page.elements.items.children.forEach((group, index) => {
         const expected = index < 5 ? "Search" : titles[index];
-        assert.equal(group.children[0].children[0].textContent, `acme/widget#${index + 10} ${expected}`);
+        assert.equal(group.children[0].children[0].textContent, `#${index + 10} ${expected}`);
+        assert.equal(group.children[0].children[0].title, `acme/widget#${index + 10} ${expected}`);
     });
     assert.deepEqual(result.items.map(item => item.parent.title), titles);
 });
