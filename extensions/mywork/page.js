@@ -287,16 +287,19 @@ function render(value) {
             groups.set(key, { details, list, empty, entries: [] });
         }
         const row = text("li", "", "item");
-        const number = link(item, `${item.repository.nameWithOwner}#${item.number}`);
+        const identity = `${item.repository.nameWithOwner}#${item.number}`;
+        const number = link(item, `#${item.number}`);
         number.className = "number";
+        number.title = identity;
+        number.setAttribute("aria-label", `${identity} (opens in browser)`);
         const status = (item.status || "").trim().toLowerCase();
         const symbol = status === "done" ? "✅" : ["in progress", "in review"].includes(status) ? "▶️" : "";
         if (symbol) {
             const icon = text("span", symbol, "status-icon");
             icon.setAttribute("aria-hidden", "true");
             number.prepend(icon);
-            number.title = item.status.trim();
-            number.setAttribute("aria-label", `#${item.number}: ${item.status.trim()} (opens in browser)`);
+            number.title = `${identity}: ${item.status.trim()}`;
+            number.setAttribute("aria-label", `${number.title} (opens in browser)`);
         }
         const title = link(item, item.title);
         title.className = "title";

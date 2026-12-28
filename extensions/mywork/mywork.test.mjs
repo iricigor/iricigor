@@ -243,6 +243,9 @@ test("renderer keeps root issues, safe host-qualified links, filters and full-pa
     assert.match(group.children[0].textContent, /3 total.*1 closed.*2 open/);
     const row = group.children[1].children[0];
     assert.equal(row.children[0].href, result.items[0].url);
+    assert.equal(row.children[0].textContent, "#1");
+    assert.equal(row.children[0].title, "acme/widget#1");
+    assert.equal(row.children[0].attributes["aria-label"], "acme/widget#1 (opens in browser)");
     const search = page.elements["ticket-search"];
     search.focus();
     search.setSelectionRange(2, 4);
@@ -258,6 +261,27 @@ test("renderer keeps root issues, safe host-qualified links, filters and full-pa
     page.events.onmessage({ data: JSON.stringify(changed) });
     assert.equal(search.value, "");
     assert.equal(page.elements["no-matches"].hidden, true);
+});
+
+test("short ticket numbers retain repository identity and status on hover and for screen readers", async () => {
+    const result = await loadWork({ ...config, scope: "all" }, fixtureRun([issue("1"), issue("2")]));
+    result.items[0].status = "Done";
+    Object.assign(result.items[1], {
+        number: 1, status: "In progress", repository: { nameWithOwner: "other/repo" },
+        url: "https://github.example.com/other/repo/issues/1",
+    });
+    const page = await mountPage(result);
+    const rows = page.elements.items.children[0].children[1].children;
+    rows.forEach((row, index) => {
+        const item = result.items[index];
+        const number = row.children[0];
+        assert.match(number.textContent, /#1/);
+        assert(!number.textContent.includes(item.repository.nameWithOwner));
+        assert.equal(number.href, item.url);
+        assert.equal(number.title, `${item.repository.nameWithOwner}#1: ${item.status}`);
+        assert.equal(number.attributes["aria-label"], `${number.title} (opens in browser)`);
+        assert.equal(number.children[0].attributes["aria-hidden"], "true");
+    });
 });
 
 test("source filters collapse after success, reopen accessibly and remain open on load failure", async () => {
