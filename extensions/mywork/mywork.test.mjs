@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { createHash } from "node:crypto";
 import { parseSource, discoverSources, collectPages, loadWork } from "./github.mjs";
 import { startServer } from "./server.mjs";
+import { issueSessionOpener } from "./sessions.mjs";
 
 const pageInfo = { hasNextPage: false, endCursor: null };
 const connection = nodes => ({ nodes, pageInfo });
@@ -67,11 +68,13 @@ test("assigned issues and all repository issues have distinct exact row sets", a
     const rows = [issue("1"), issue("2", "other"), issue("3", "")];
     const assigned = await loadWork(config, fixtureRun(rows));
     assert.deepEqual(assigned.items.map(row => row.id), ["1"]);
-    assert.match(assigned.scopeText, /Assigned to viewer/);
+    assert.equal(assigned.scope, "assigned");
     assert.equal(assigned.items[0].status, "No Project status");
     const all = await loadWork({ ...config, scope: "all" }, fixtureRun(rows));
     assert.deepEqual(all.items.map(row => row.id), ["1", "2", "3"]);
-    assert.match(all.scopeText, /Any assignee/);
+    assert.equal(all.scope, "all");
+    assert(!all.scopeText.includes("Any assignee"));
+    assert(!assigned.scopeText.includes("Assigned to"));
 });
 
 test("exact optional task label filtering does not classify every issue as a task", async () => {
@@ -137,7 +140,7 @@ test("mywork slash command routes through runtime with isolated explicit-source 
     let options;
     const opens = [];
     await runInNewContext(`(async () => { ${code} })()`, {
-        manifest, createHash, parseSource, createCanvas: value => value, CanvasError: Error,
+        manifest, createHash, parseSource, issueSessionOpener, createCanvas: value => value, CanvasError: Error,
         joinSession: async value => {
             options = value;
             return { rpc: { canvas: { open: async input => opens.push(JSON.parse(JSON.stringify(input))) } } };
@@ -179,7 +182,7 @@ test("loopback server isolates reads, configuration, stale refreshes and persist
     assert.match(html.headers.get("content-security-policy"), /default-src 'none'/);
 });
 
-async function mountPage(snapshot) {
+async function mountPage(snapshot, { now, sessionsAvailable } = {}) {
     class Element {
         constructor(tag) {
             this.tagName = tag; this.children = []; this.attributes = {}; this.handlers = {};
@@ -198,7 +201,7 @@ async function mountPage(snapshot) {
     }
     const ids = ["items", "loading", "error", "warning", "main", "legend", "font-controls", "source-form", "source",
         "scope", "item-kinds", "task-label", "source-options", "context-notice", "current-scope", "status-help",
-        "toggle-filters", "source-controls", "work-toolbar", "work-actions", "ticket-search", "no-matches"];
+        "toggle-filters", "source-controls", "work-toolbar", "work-actions", "ticket-search", "no-matches", "session-notice"];
     const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
     elements["source-form"].elements = [];
     let events;
@@ -207,11 +210,13 @@ async function mountPage(snapshot) {
         getElementById: id => elements[id], querySelector: selector => elements[selector],
         createElement: tag => new Element(tag), createElementNS: (namespace, tag) => new Element(tag),
     };
-    let response = snapshot;
+    let response = sessionsAvailable === undefined ? snapshot :
+        { setup: true, defaults: {}, snapshot, sessionsAvailable };
     let ok = true;
     const requests = [];
     runInNewContext(await readFile(new URL("page.js", import.meta.url), "utf8"), {
         document, URL, EventSource: class { constructor() { events = this; } },
+        Date: now ? class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } } : Date,
         fetch: async (url, options) => {
             requests.push({ url, options });
             return { ok, json: async () => response };
@@ -237,7 +242,7 @@ test("renderer keeps root issues, safe host-qualified links, filters and full-pa
     result.items[0].parent = { id: "parent", number: 9, title: "<unsafe>", url: `${source}/issues/9`, summary: { total: 3, done: 1 } };
     const page = await mountPage(result);
     assert.equal(page.elements.error.hidden, true);
-    assert.match(page.elements["current-scope"].textContent, /Any assignee/);
+    assert(!page.elements["current-scope"].textContent.includes("Any assignee"));
     assert.equal(page.elements.items.children.length, 2);
     const group = page.elements.items.children[1];
     assert.match(group.children[0].textContent, /3 total.*1 closed.*2 open/);
@@ -351,7 +356,7 @@ test("one header search and clear button filter across groups without repeating 
         assert.equal(label.attributes["aria-pressed"], "true");
     }
     assert.equal(root.children[1].children[1].hidden, true);
-    const [clear, reload] = page.elements["work-actions"].children;
+    const [clear, , reload] = page.elements["work-actions"].children;
     assert.equal(clear.disabled, false);
     search.value = "Issue"; search.handlers.input();
     clear.handlers.click();
@@ -412,8 +417,8 @@ test("repository shading changes only HSV hue and keeps fixed dark-to-light brig
     const original = colors();
     const verifyStops = values => values.forEach((channels, index) => {
         const max = Math.max(...channels), min = Math.min(...channels);
-        assert(Math.abs((max - min) / max - 0.24) < 0.0001);
-        assert(Math.abs(max / 255 - [0.045, 0.24, 0.72, 0.90][index]) < 0.00001);
+        assert(Math.abs((max - min) / max - 0.80) < 0.0002);
+        assert(Math.abs(max / 255 - [0.10, 0.40, 0.90, 0.60][index]) < 0.00001);
     });
     verifyStops(original);
     page.events.onmessage({ data: JSON.stringify({ ...result, url: source.toUpperCase() }) });
@@ -426,4 +431,172 @@ test("repository shading changes only HSV hue and keeps fixed dark-to-light brig
     const projectColors = colors();
     page.events.onmessage({ data: JSON.stringify({ ...project, url: project.url.replace("views/1", "views/3") }) });
     assert.deepEqual(colors(), projectColors, "changing a view must not change Project shading");
+    for (let index = 0; index < 12; index++) {
+        page.events.onmessage({ data: JSON.stringify({ ...result, url: `${source}${index}` }) });
+        verifyStops(colors());
+        const white = style["--repo-light-foreground"] === "#ffffff";
+        const opacity = Number(style["--repo-light-text-surface"].match(/\/ ([\d.]+)/)[1]);
+        for (const channels of colors().slice(2)) {
+            const luminance = channels.map(channel => {
+                const value = (channel * (1 - opacity) + (white ? 0 : 255) * opacity) / 255;
+                return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+            }).reduce((sum, value, channel) => sum + value * [0.2126, 0.7152, 0.0722][channel], 0);
+            assert((white ? 1.05 / (luminance + 0.05) : (luminance + 0.05) / 0.05) >= 4.499);
+        }
+    }
+});
+
+test("refresh timestamps use local today/yesterday dates, 24-hour minutes and no year", async () => {
+    const result = await loadWork(config, fixtureRun([]));
+    const now = new Date(2027, 0, 1, 12, 30);
+    for (const [date, prefix] of [
+        [new Date(2027, 0, 1, 0, 5, 59), "today"],
+        [new Date(2026, 11, 31, 23, 9, 49), "yesterday"],
+        [new Date(2026, 11, 29, 7, 3, 37), new Date(2026, 11, 29).toLocaleDateString(undefined, { month: "short", day: "numeric" })],
+    ]) {
+        const page = await mountPage({ ...result, updatedAt: date.toISOString() }, { now });
+        const time = [date.getHours(), date.getMinutes()].map(part => String(part).padStart(2, "0")).join(":");
+        assert(page.elements["current-scope"].textContent.endsWith(`Refreshed ${prefix} ${time}`));
+        assert(!page.elements["current-scope"].textContent.includes("2026"));
+        assert(!page.elements["current-scope"].textContent.includes("2027"));
+    }
+});
+
+test("assignment shortcut shows saved scope, changes only assignment and retains it on failure", async () => {
+    const result = await loadWork({ ...config, scope: "all" }, fixtureRun([issue("1")]));
+    const page = await mountPage(result);
+    const [, toggle, reload] = page.elements["work-actions"].children;
+    assert.equal(toggle.attributes["aria-pressed"], "false");
+    assert.equal(toggle.disabled, false);
+    assert.match(toggle.title, /Show my tickets/);
+    page.elements.source.value = "https://github.com/unsaved/source";
+    page.elements["task-label"].value = "unsaved";
+    page.setResponse({ ...result, scope: "assigned" });
+    await toggle.handlers.click();
+    assert.equal(page.requests.at(-1).url, "scope");
+    assert.deepEqual(JSON.parse(page.requests.at(-1).options.body), { scope: "assigned" });
+    assert.equal(toggle.attributes["aria-pressed"], "true");
+    assert.equal(page.elements.scope.value, "assigned");
+    page.setResponse({ error: "Account changed" }, false);
+    await toggle.handlers.click();
+    assert.equal(toggle.attributes["aria-pressed"], "true");
+    assert.match(page.elements.error.textContent, /Account changed/);
+    assert.equal(toggle.disabled, false);
+    assert.equal(reload.disabled, false);
+});
+
+test("assignment changes preserve confirmed account and source, and failed changes preserve saved state", async t => {
+    let fail = false;
+    const reads = [], saves = [];
+    const server = await startServer(async input => {
+        reads.push({ ...input });
+        if (fail) throw new Error("Account changed");
+        return { items: [], viewer: "viewer", url: input.source, scope: input.scope };
+    }, {}, async input => saves.push({ ...input }));
+    t.after(() => server.close());
+    const headers = { Origin: new URL(server.url).origin, "X-Canvas-Request": "1" };
+    const post = (path, body) => fetch(server.url + path, { method: "POST", headers, body: JSON.stringify(body) });
+    assert.equal((await post("configure", config)).status, 200);
+    assert.equal((await post("scope", { scope: "all" })).status, 200);
+    assert.equal(reads.at(-1).accountLogin, "viewer");
+    assert.equal(reads.at(-1).source, config.source);
+    assert.equal(saves.at(-1).scope, "all");
+    assert.equal((await post("scope", { scope: "assigned", source: "https://github.com/other/repo" })).status, 502);
+    fail = true;
+    assert.equal((await post("scope", { scope: "assigned" })).status, 502);
+    const state = await (await fetch(server.url + "state")).json();
+    assert.equal(state.defaults.config.scope, "all");
+    assert.equal(state.snapshot.scope, "all");
+});
+
+test("ticket session requests use the native issue tool without implementation prompts", async () => {
+    const requests = [];
+    let outcome = { resultType: "success", textResultForLlm: "Session opened" };
+    const open = await issueSessionOpener({ rpc: { tools: {
+        getCurrentMetadata: async () => ({ tools: [{ name: "open_issue_session" }] }),
+        execute: async value => { requests.push(value); return outcome; },
+    } } });
+    const item = { ...issue("1"), title: "Title is data", repository: { nameWithOwner: "acme/widget" } };
+    assert.deepEqual(await open(item, "github.com"), { message: "Session opened" });
+    assert.deepEqual(requests[0], {
+        name: "open_issue_session",
+        arguments: { repo_full_name: "acme/widget", issue_number: 1, issue_title: "Title is data" },
+    });
+    await assert.rejects(open(item, "github.example.com"), /only for github.com/);
+    outcome = { resultType: "denied", textResultForLlm: "Permission denied" };
+    await assert.rejects(open(item, "github.com"), /Permission denied/);
+    assert.equal(await issueSessionOpener({ rpc: {} }), undefined);
+});
+
+test("ticket session endpoint validates snapshot identity and coalesces overlapping clicks", async t => {
+    const row = { ...issue("1"), __typename: "Issue" };
+    let release, started;
+    const waiting = new Promise(resolve => { release = resolve; });
+    const entered = new Promise(resolve => { started = resolve; });
+    let launches = 0;
+    const server = await startServer(async () => ({ host: "github.example.com", viewer: "viewer", items: [row] }),
+        {}, async () => {}, async (item, host) => {
+            assert.equal(item.id, row.id);
+            assert.equal(host, "github.example.com");
+            launches++;
+            started();
+            return waiting;
+        });
+    t.after(() => server.close());
+    const headers = { Origin: new URL(server.url).origin, "X-Canvas-Request": "1" };
+    const post = (path, body, requestHeaders = headers) => fetch(server.url + path, {
+        method: "POST", headers: requestHeaders, body: JSON.stringify(body),
+    });
+    await post("configure", config);
+    assert.equal((await post("session", { id: row.id }, {})).status, 403);
+    assert.equal((await post("session", { id: "missing" })).status, 502);
+    assert.equal((await post("session", { id: row.id, url: row.url })).status, 502);
+    const first = post("session", { id: row.id });
+    await entered;
+    const second = post("session", { id: row.id });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    release({ message: "Session opened" });
+    const responses = await Promise.all([first, second]);
+    assert(responses.every(response => response.status === 200));
+    assert.equal(launches, 1);
+    row.url = "https://unrelated.example.com/acme/widget/issues/1";
+    await post("configure", config);
+    assert.equal((await post("session", { id: row.id })).status, 502);
+});
+
+test("ticket robot precedes labels, posts only the snapshot id and exposes errors without retrying", async () => {
+    const result = await loadWork(config, fixtureRun([issue("1")]));
+    result.host = "github.com";
+    result.url = "https://github.com/acme/widget";
+    result.items[0].url = result.url + "/issues/1";
+    const page = await mountPage(result, { sessionsAvailable: true });
+    const metadata = page.elements.items.children[0].children[1].children[0].children[1].children[1];
+    const robot = metadata.children[0];
+    assert.equal(robot.className, "ticket-session");
+    assert.equal(robot.disabled, false);
+    assert.match(metadata.children[1].className, /badge/);
+    page.setResponse({ message: "Session opened" });
+    await robot.handlers.click();
+    assert.equal(page.requests.at(-1).url, "session");
+    assert.deepEqual(JSON.parse(page.requests.at(-1).options.body), { id: "1" });
+    assert.equal(page.elements["session-notice"].textContent, "Session opened");
+    page.setResponse({ error: "Permission denied" }, false);
+    const count = page.requests.length;
+    await robot.handlers.click();
+    assert.equal(page.requests.length, count + 1);
+    assert.match(page.elements["session-notice"].textContent, /Permission denied/);
+    assert.equal(page.elements["session-notice"].attributes.role, "alert");
+    assert.equal(robot.disabled, false);
+    let complete;
+    page.setResponse(new Promise(resolve => { complete = resolve; }));
+    const opening = robot.handlers.click();
+    await new Promise(setImmediate);
+    page.events.onmessage({ data: JSON.stringify(result) });
+    const replacement = page.elements.items.children[0].children[1].children[0].children[1].children[1].children[0];
+    assert.equal(replacement.disabled, true);
+    complete({ message: "Session opened" });
+    await opening;
+    assert.equal(replacement.disabled, false);
+    assert.equal(replacement.attributes["aria-busy"], "false");
+    assert.equal(page.elements["session-notice"].attributes.role, "status");
 });

@@ -262,6 +262,6 @@ export async function loadWork(config, run = runQuery) {
         host: source.host, viewer: viewer.login, title, view: viewName, url: source.url,
         sourceKind: source.kind, scope: config.scope, itemKinds: config.itemKinds, taskLabel,
         items, unavailable, omitted, truncated: false, updatedAt: new Date().toISOString(),
-        scopeText: `${source.host} | ${title}${viewName ? ` / ${viewName}` : ""} | ${config.scope === "assigned" ? `Assigned to ${viewer.login}` : "Any assignee"} | ${taskLabel ? `Issues labeled ${taskLabel}` : config.itemKinds === "work" ? "Open issues and PRs" : "Open issues"} | ${source.kind === "project" ? "All Project repositories; Project order" : "Newest-created first"}`,
+        scopeText: `${source.host} | ${title}${viewName ? ` / ${viewName}` : ""} | ${taskLabel ? `Issues labeled ${taskLabel}` : config.itemKinds === "work" ? "Open issues and PRs" : "Open issues"} | ${source.kind === "project" ? "All Project repositories; Project order" : "Newest-created first"}`,
     };
 }

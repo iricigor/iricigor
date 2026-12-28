@@ -22,6 +22,12 @@ repository in that Project. It is not a global search of all your repositories.
 After a successful load, the source form collapses behind the **Filters**
 button; reopen it to change source or scope. Search, clear-all-filters and
 reload controls appear once in the header, not in each parent group.
+The person icon next to reload switches between **Any assignee** (gray) and
+**My tickets** (colored). It changes only the saved assignment filter, not
+unsaved form fields, and keeps the confirmed GitHub account. Assignment is
+shown by that icon and its tooltip rather than repeated in the scope text.
+Refresh timestamps use `today HH:MM`, `yesterday HH:MM`, or a local date
+without year plus `HH:MM`; times are 24-hour and never include seconds.
 
 Repository mode sorts newest-created first. Project mode retains Project item
 order. A saved-view URL is accepted only for an `is:open` table grouped by Parent
@@ -44,9 +50,18 @@ These are issue-state counts, not a mapping of arbitrary workflow statuses.
 Parent headers and ticket rows start with `#number` and the title.
 Repository-qualified identities remain available on hover and in ticket
 screen-reader labels; ticket tooltips also retain any displayed status.
-Hover or focus an Epic header to reveal its external-link arrow at the far
+Hover or focus an Epic header to reveal its monochrome box-and-arrow icon at the far
 right. It opens the Epic in the browser without expanding or collapsing the
 section; on touch screens the arrow stays visible.
+
+Hover or focus a ticket row to reveal **🤖** before its labels. Clicking it
+requests the native Copilot app issue session for that ticket, without an
+implementation prompt. Normal app permission and repository-trust handling
+still apply. Concurrent clicks for the same ticket share one pending request;
+Errors are shown without automatic retries. This requires a host exposing the
+native issue-session tool and currently supports github.com issue rows only.
+Other hosts keep the button disabled with an explanatory tooltip. Opening a
+session does not write to GitHub.
 
 Linked PRs come from Project PR field values and issue timeline connections/
 closing references, not arbitrary title/body mentions. Open, draft, closed
@@ -64,8 +79,9 @@ FingVibe canvas. The header refresh button and agent-facing `refresh` action rea
 the current source, not a new inferred Project.
 
 The background uses a stable hash of the case-insensitive host and repository
-name to choose only the hue. All shades share 24% HSV saturation and fixed
-dark-to-light brightness stops (4.5%–24% in dark mode, 72%–90% in light mode).
+name to choose only the hue. All shades share 80% HSV saturation, with value
+10%–40% in dark mode and 90%–60% in light mode. Light mode chooses contrasting
+text and adds a small local text backing where needed for readability.
 The gradient runs at 45 degrees from the darker top-left corner to the lighter
 bottom-right corner (CSS `135deg`), across the full canvas.
 Project sources use the Project identity, independent of the selected view.

@@ -2,6 +2,8 @@ const $ = id => document.getElementById(id);
 let snapshot;
 let refreshing = false;
 let query = "";
+let sessionsAvailable = false;
+const openingSessions = new Set();
 const collapsed = new Set();
 const filters = new Map();
 const renderedGroups = new Map();
@@ -89,12 +91,7 @@ function badge(descriptor, compact = false, onSelect, largeDot = false) {
     }
     return element;
 }
-function actionButton(label, pathData, className) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = className;
-    button.title = label;
-    button.setAttribute("aria-label", label);
+function actionIcon(pathData) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 16 16");
     svg.setAttribute("fill", "none");
@@ -106,7 +103,70 @@ function actionButton(label, pathData, className) {
     path.setAttribute("stroke-linecap", "round");
     path.setAttribute("stroke-linejoin", "round");
     svg.append(path);
-    button.append(svg);
+    return svg;
+}
+function actionButton(label, pathData, className) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.append(actionIcon(pathData));
+    return button;
+}
+function formatUpdatedAt(value, now = new Date()) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) throw new Error("The refresh timestamp is invalid.");
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const day = date.toDateString() === now.toDateString() ? "today" :
+        date.toDateString() === yesterday.toDateString() ? "yesterday" :
+        date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const time = [date.getHours(), date.getMinutes()].map(part => String(part).padStart(2, "0")).join(":");
+    return `${day} ${time}`;
+}
+function sessionButton(item) {
+    const button = text("button", "🤖", "ticket-session");
+    button.type = "button";
+    const supported = sessionsAvailable && snapshot.host === "github.com";
+    button.disabled = !supported || openingSessions.has(item.id);
+    button.title = supported ? `Open Copilot session for ${item.repository.nameWithOwner}#${item.number}` :
+        "Ticket sessions require a supported Copilot app host and a github.com source.";
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-busy", String(openingSessions.has(item.id)));
+    button.addEventListener("click", async () => {
+        if (openingSessions.has(item.id)) return;
+        openingSessions.add(item.id);
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+        $("session-notice").textContent = `Opening Copilot session for #${item.number}...`;
+        $("session-notice").setAttribute("role", "status");
+        $("session-notice").hidden = false;
+        try {
+            const response = await fetch("session", {
+                method: "POST",
+                headers: { "X-Canvas-Request": "1", "Content-Type": "application/json" },
+                body: JSON.stringify({ id: item.id }),
+            });
+            const value = await response.json();
+            if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
+            $("session-notice").textContent = value.message;
+        } catch (error) {
+            $("session-notice").textContent = error.message;
+            $("session-notice").setAttribute("role", "alert");
+        } finally {
+            openingSessions.delete(item.id);
+            button.disabled = false;
+            button.setAttribute("aria-busy", "false");
+            for (const group of renderedGroups.values()) {
+                for (const entry of group.entries) {
+                    if (entry.id !== item.id || !entry.session) continue;
+                    entry.session.disabled = !sessionsAvailable || snapshot.host !== "github.com";
+                    entry.session.setAttribute("aria-busy", "false");
+                }
+            }
+        }
+    });
     return button;
 }
 function refreshButton() {
@@ -167,26 +227,48 @@ function shadeRepository(value) {
     let hash = 2166136261;
     for (const character of identity) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
     const hue = hash % 360;
-    const color = brightness => {
+    const rgb = brightness => {
         const channel = offset => {
             const k = (offset + hue / 60) % 6;
-            return (255 * brightness * (1 - 0.24 * Math.max(0, Math.min(k, 4 - k, 1)))).toFixed(3);
+            return 255 * brightness * (1 - 0.80 * Math.max(0, Math.min(k, 4 - k, 1)));
         };
-        return `rgb(${[5, 3, 1].map(channel).join(" ")})`;
+        return [5, 3, 1].map(channel);
     };
     for (const [name, brightness] of [
-        ["dark-start", 0.045], ["dark-end", 0.24], ["light-start", 0.72], ["light-end", 0.90],
-    ]) document.documentElement.style.setProperty(`--repo-${name}`, color(brightness));
+        ["dark-start", 0.10], ["dark-end", 0.40], ["light-start", 0.90], ["light-end", 0.60],
+    ]) document.documentElement.style.setProperty(`--repo-${name}`, `rgb(${rgb(brightness).map(value => value.toFixed(3)).join(" ")})`);
+    const luminance = channels => channels.map(value => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+    const stops = [rgb(0.90), rgb(0.60)];
+    const contrast = (channels, white) => white ? 1.05 / (luminance(channels) + 0.05) : (luminance(channels) + 0.05) / 0.05;
+    const white = Math.min(...stops.map(channels => contrast(channels, true))) >=
+        Math.min(...stops.map(channels => contrast(channels, false)));
+    let opacity = 0;
+    // Keep light-mode text readable without changing the canvas gradient stops.
+    while (opacity < 1 && stops.some(channels =>
+        contrast(channels.map(channel => channel * (1 - opacity) + (white ? 0 : 255) * opacity), white) < 4.5)) {
+        opacity = Math.min(1, opacity + 0.05);
+    }
+    for (const [name, value] of [
+        ["foreground", white ? "#ffffff" : "#000000"],
+        ["control-bg", white ? "#080b10" : "#ffffff"],
+        ["color-scheme", white ? "dark" : "light"],
+        ["text-surface", `rgb(${white ? "0 0 0" : "255 255 255"} / ${opacity.toFixed(2)})`],
+    ]) document.documentElement.style.setProperty(`--repo-light-${name}`, value);
 }
 function setRefreshing(value) {
     refreshing = value;
     document.querySelector("main").setAttribute("aria-busy", String(value));
     reload.disabled = value;
     reload.setAttribute("aria-busy", String(value));
+    scopeToggle.disabled = value || !snapshot;
     for (const control of $("source-form").elements) control.disabled = value;
 }
 function render(value) {
     if (value.setup) {
+        sessionsAvailable = value.sessionsAvailable ?? false;
         const defaults = value.defaults;
         const config = defaults.config;
         $("source").value = config?.source ?? defaults.source ?? "";
@@ -216,7 +298,13 @@ function render(value) {
     snapshot = value;
     shadeRepository(value);
     $("work-toolbar").hidden = false;
-    $("current-scope").textContent = `${value.scopeText} | Refreshed ${new Date(value.updatedAt).toLocaleString()}`;
+    $("current-scope").textContent = `${value.scopeText} | Refreshed ${formatUpdatedAt(value.updatedAt)}`;
+    const mine = value.scope === "assigned";
+    scopeToggle.className = `assignment-toggle${mine ? " is-mine" : ""}`;
+    scopeToggle.title = mine ? `My tickets (${value.viewer}). Show any assignee` : `Any assignee. Show my tickets (${value.viewer})`;
+    scopeToggle.setAttribute("aria-label", scopeToggle.title);
+    scopeToggle.setAttribute("aria-pressed", String(mine));
+    $("scope").value = value.scope;
     $("status-help").hidden = false;
     const parentUrls = new Set(snapshot.items.filter(item => item.parent).map(item => item.parent.url));
     const visibleItems = snapshot.items.filter(item =>
@@ -278,8 +366,9 @@ function render(value) {
             }
             heading.append(groupTitle);
             if (item.parent) {
-                const external = link(item.parent, "↗");
+                const external = link(item.parent, "");
                 external.className = "epic-link";
+                external.append(actionIcon("M6 3H3v10h10V10M9 2h5v5M14 2 7 9"));
                 external.title = `Open ${parentIdentity}#${item.parent.number} in browser`;
                 external.setAttribute("aria-label", external.title);
                 external.addEventListener("click", event => event.stopPropagation());
@@ -314,6 +403,8 @@ function render(value) {
         const content = text("div", "", "item-content");
         const metadata = text("div", "", "metadata");
         for (const pull of item.pulls) metadata.append(pullLink(pull));
+        const session = item.__typename === "Issue" ? sessionButton(item) : undefined;
+        if (session) metadata.append(session);
         const descriptors = itemBadges(item).sort((a, b) =>
             (compactOrder.get(a.key) ?? -1) - (compactOrder.get(b.key) ?? -1));
         const badges = descriptors.map(descriptor => {
@@ -328,7 +419,7 @@ function render(value) {
         row.append(number, content);
         groups.get(key).list.append(row);
         groups.get(key).entries.push({
-            row, badges, keys: new Set(descriptors.map(value => value.key)),
+            row, badges, session, id: item.id, keys: new Set(descriptors.map(value => value.key)),
             title: item.title.toLowerCase(), body: (item.body ?? "").toLowerCase(),
         });
     }
@@ -354,15 +445,15 @@ function render(value) {
     $("loading").hidden = true;
     document.querySelector("main").setAttribute("aria-busy", String(refreshing));
 }
-async function load(refresh = false, config) {
+async function load(refresh = false, config, scope) {
     if (refreshing) return;
     setRefreshing(true);
     $("error").hidden = true;
     try {
-        const response = await fetch(config ? "configure" : refresh ? "refresh" : "state", refresh || config ? {
+        const response = await fetch(scope ? "scope" : config ? "configure" : refresh ? "refresh" : "state", refresh || config || scope ? {
             method: "POST",
             headers: { "X-Canvas-Request": "1", "Content-Type": "application/json" },
-            body: config ? JSON.stringify(config) : undefined,
+            body: scope ? JSON.stringify({ scope }) : config ? JSON.stringify(config) : undefined,
         } : {});
         const value = await response.json();
         if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
@@ -391,6 +482,10 @@ increaseFont.addEventListener("click", () => changeFontSize(1));
 $("font-controls").append(decreaseFont, increaseFont);
 
 const reload = refreshButton();
+const scopeToggle = text("button", "👤", "assignment-toggle");
+scopeToggle.type = "button";
+scopeToggle.disabled = true;
+scopeToggle.addEventListener("click", () => load(false, undefined, snapshot.scope === "assigned" ? "all" : "assigned"));
 const clearFilters = actionButton("Clear all filters", "M2 3h12L9.5 8.5V13l-3 1V8.5Z", "clear-filters");
 clearFilters.disabled = true;
 clearFilters.addEventListener("click", () => {
@@ -399,7 +494,7 @@ clearFilters.addEventListener("click", () => {
     $("ticket-search").value = "";
     applyFilters();
 });
-$("work-actions").append(clearFilters, reload);
+$("work-actions").append(clearFilters, scopeToggle, reload);
 $("ticket-search").addEventListener("input", () => {
     query = $("ticket-search").value;
     applyFilters();

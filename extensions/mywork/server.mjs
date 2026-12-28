@@ -8,13 +8,14 @@ const assets = new Map([
     ["page.css", ["page.css", "text/css; charset=utf-8"]],
 ]);
 
-export async function startServer(loadProject, defaults = {}, saveConfig = async () => {}) {
+export async function startServer(loadProject, defaults = {}, saveConfig = async () => {}, openIssueSession) {
     const base = `/${randomBytes(24).toString("hex")}/`;
     let snapshot;
     let pending;
     let origin;
     let config = defaults.config;
     const listeners = new Set();
+    const openingSessions = new Map();
     const publish = value => {
         snapshot = value;
         for (const listener of listeners) listener.write(`data: ${JSON.stringify(value)}\n\n`);
@@ -46,20 +47,59 @@ export async function startServer(loadProject, defaults = {}, saveConfig = async
                 listeners.add(res);
                 res.on("close", () => listeners.delete(res));
             } else if (path === "state" && req.method === "GET") {
-                json(200, { setup: true, defaults: { ...defaults, config }, snapshot });
-            } else if (["refresh", "configure"].includes(path) && req.method === "POST") {
+                json(200, { setup: true, defaults: { ...defaults, config }, snapshot, sessionsAvailable: Boolean(openIssueSession) });
+            } else if (["refresh", "configure", "scope", "session"].includes(path) && req.method === "POST") {
                 if (req.headers.origin !== origin || req.headers["x-canvas-request"] !== "1") {
-                    json(403, { error: "Only this canvas may request a refresh." });
+                    json(403, { error: "Only this canvas may request an action." });
                     return;
                 }
-                if (path === "configure") {
-                    if (pending) throw new Error("A load is already running. Wait before changing source.");
+                if (path !== "refresh") {
+                    if (pending && path !== "session") throw new Error("A load is already running. Wait before changing source.");
                     let body = "";
                     for await (const chunk of req) {
                         body += chunk;
                         if (Buffer.byteLength(body) > 8192) throw new Error("Configuration is too large.");
                     }
                     const input = JSON.parse(body);
+                    if (path === "session") {
+                        if (!input || typeof input !== "object" || Array.isArray(input) ||
+                            Object.keys(input).length !== 1 || typeof input.id !== "string") {
+                            throw new Error("Select a ticket from the loaded snapshot.");
+                        }
+                        if (!openIssueSession) throw new Error("This Copilot host cannot open ticket sessions.");
+                        const item = snapshot?.items.find(value => value.id === input.id && value.__typename === "Issue");
+                        if (!item) throw new Error("This ticket is no longer in the loaded snapshot. Refresh and try again.");
+                        const issueUrl = new URL(item.url);
+                        if (issueUrl.protocol !== "https:" || issueUrl.hostname !== snapshot.host ||
+                            issueUrl.username || issueUrl.password || issueUrl.port ||
+                            issueUrl.pathname !== `/${item.repository.nameWithOwner}/issues/${item.number}` ||
+                            issueUrl.search || issueUrl.hash) {
+                            throw new Error("The ticket identity does not match the selected GitHub host.");
+                        }
+                        if (!openingSessions.has(item.id)) {
+                            const host = snapshot.host;
+                            const operation = Promise.resolve().then(() => openIssueSession(item, host))
+                                .finally(() => openingSessions.delete(item.id));
+                            openingSessions.set(item.id, operation);
+                        }
+                        json(200, await openingSessions.get(item.id));
+                        return;
+                    }
+                    if (path === "scope") {
+                        if (!config) throw new Error("Load a source before changing assignment.");
+                        if (!input || typeof input !== "object" || Array.isArray(input) ||
+                            Object.keys(input).length !== 1 || !["all", "assigned"].includes(input.scope)) {
+                            throw new Error("Choose all open work or tickets assigned to the active account.");
+                        }
+                        const next = { ...config, scope: input.scope };
+                        pending = loadProject(next).then(async value => {
+                            await saveConfig(next);
+                            config = next;
+                            return publish(value);
+                        }).finally(() => { pending = undefined; });
+                        json(200, await pending);
+                        return;
+                    }
                     if (!input || typeof input !== "object" || Array.isArray(input) ||
                         Object.keys(input).some(key => !["source", "scope", "itemKinds", "taskLabel"].includes(key))) {
                         throw new Error("Unsupported configuration.");
