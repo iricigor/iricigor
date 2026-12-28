@@ -19,6 +19,10 @@ types, not verified tasks. A repository lists open issues, including root
 Epics; Project mode optionally includes open PR rows and spans every accessible
 repository in that Project. It is not a global search of all your repositories.
 
+After a successful load, the source form collapses behind the **Filters**
+button; reopen it to change source or scope. Search, clear-all-filters and
+reload controls appear once in the header, not in each parent group.
+
 Repository mode sorts newest-created first. Project mode retains Project item
 order. A saved-view URL is accepted only for an `is:open` table grouped by Parent
 issue without sorting. Other view filters/layouts are rejected, not imitated.
@@ -29,7 +33,11 @@ HTTPS URL.
 
 Rows group by direct native parent, not body links or title conventions.
 Ordinary parents and Epics both work; the extension does not impose a
-repository's Epic label or task policy. All root issues remain visible.
+repository's Epic label or task policy. Root issues remain visible unless
+the same issue already has a parent header for visible children. This avoids
+duplicating those parents under **No parent issue** without hiding standalone
+Epics. Parent headers omit a leading `🔥 Epic:` for display only, allowing
+optional whitespace around the fire symbol, `Epic` and colon.
 Headers show totals/open/closed counts for **all direct native children**,
 including children outside the selected source or assignment filter.
 These are issue-state counts, not a mapping of arbitrary workflow statuses.
@@ -42,12 +50,18 @@ original status presentation; other single-select fields appear as
 field-qualified metadata badges. Repository mode explicitly has no Project
 status. Custom/renamed status-field semantics are not guessed.
 
-Click badges for AND filters within that group; search title or body without
-case sensitivity; clear filters with the funnel. Collapse state, filters and
+Click badges for AND filters within that group; the single header search
+matches title or body across all groups without case sensitivity. The header
+funnel clears search and badge filters in every group. Collapse state, filters and
 search focus survive refresh. A source/account/scope change clears old filters.
 Font controls and compact badge legends are preserved from the original
-FingVibe canvas. UI refresh buttons and the agent-facing `refresh` action read
+FingVibe canvas. The header refresh button and agent-facing `refresh` action read
 the current source, not a new inferred Project.
+
+The background uses a stable hash of the case-insensitive host and repository
+name to choose only the hue. All shades share 24% HSV saturation and fixed
+dark-to-light brightness stops (7.5%–15% in dark mode, 82%–90% in light mode).
+Project sources use the Project identity, independent of the selected view.
 
 Errors retain the previous scope-labeled data and mark it stale. Data is only
 replaced after a successful complete load. Inaccessible Project items and

@@ -9,7 +9,11 @@
 </head>
 <body>
   <header id="configuration">
-    <h1>My work <span class="read-only">Read only</span></h1>
+    <div class="heading-bar">
+      <h1>My work <span class="read-only">Read only</span></h1>
+      <button id="toggle-filters" type="button" aria-controls="source-controls" aria-expanded="true" hidden>Filters</button>
+    </div>
+    <div id="source-controls">
     <form id="source-form">
       <label for="source">GitHub repository or Project URL</label>
       <input id="source" type="url" required list="source-options" placeholder="https://HOST/OWNER/REPO" autocomplete="off">
@@ -30,13 +34,20 @@
     </form>
     <p id="context-notice"></p>
     <p id="source-help">Choose a Project URL explicitly; no Project is selected from repository membership. Only read queries are sent to GitHub. Authentication uses the active gh account on the URL's host.</p>
-    <p id="current-scope" role="status">No source loaded.</p>
     <p id="status-help" hidden>Rows show the selected Project's field named Status when available; other single-select fields appear as labels. Parent totals count all direct native children, including closed and out-of-scope issues. Closed is not the same as a custom Done status.</p>
+    </div>
+    <p id="current-scope" role="status">No source loaded.</p>
+    <div id="work-toolbar" hidden>
+      <label class="sr-only" for="ticket-search">Search tickets by title or description</label>
+      <input id="ticket-search" type="search" placeholder="Search tickets..." autocomplete="off">
+      <div id="work-actions"></div>
+    </div>
   </header>
   <p id="loading" role="status">Loading settings...</p>
   <p id="error" role="alert" hidden></p>
   <p id="warning" role="status" hidden></p>
   <main aria-label="Read-only GitHub work" aria-busy="false"><div id="items"></div></main>
+  <p id="no-matches" class="empty" role="status" hidden>No tickets match these filters.</p>
   <footer id="backlog-footer">
     <div id="legend" aria-label="Badge legend" hidden></div>
     <div id="font-controls" role="group" aria-label="Font size"></div>

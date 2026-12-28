@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 let snapshot;
 let refreshing = false;
-const refreshButtons = new Set();
+let query = "";
 const collapsed = new Set();
 const filters = new Map();
 const renderedGroups = new Map();
@@ -119,22 +119,21 @@ function refreshButton() {
         event.stopPropagation();
         return load(true);
     });
-    refreshButtons.add(button);
     return button;
 }
 function filtersFor(key) {
-    if (!filters.has(key)) filters.set(key, { badges: new Map(), query: "" });
+    if (!filters.has(key)) filters.set(key, { badges: new Map() });
     return filters.get(key);
 }
 function applyGroupFilters(key) {
     const group = renderedGroups.get(key);
     const state = filtersFor(key);
-    const query = state.query.trim().toLowerCase();
+    const search = query.trim().toLowerCase();
     const selected = [...state.badges.keys()];
     const visible = [];
     for (const entry of group.entries) {
         const matches = selected.every(value => entry.keys.has(value)) &&
-            (!query || entry.title.includes(query) || entry.body.includes(query));
+            (!search || entry.title.includes(search) || entry.body.includes(search));
         entry.row.hidden = !matches;
         entry.row.setAttribute("data-first-visible", "false");
         entry.row.setAttribute("data-last-visible", "false");
@@ -146,19 +145,44 @@ function applyGroupFilters(key) {
     visible[0]?.setAttribute("data-first-visible", "true");
     visible.at(-1)?.setAttribute("data-last-visible", "true");
     group.empty.hidden = visible.length > 0;
-    group.search.className = `group-search${state.query ? " has-query" : ""}`;
-    group.clear.disabled = !selected.length && !query;
-    const terms = [...state.badges.values()].map(value => `${value.kind}: ${value.name}`);
-    if (query) terms.push(`text: ${state.query.trim()}`);
-    group.clear.title = terms.length ? `Clear filters: ${terms.join(" AND ")}` : "No filters to clear";
+    group.details.hidden = Boolean(search) && !visible.length;
+    return visible.length;
+}
+function applyFilters() {
+    let visible = 0;
+    for (const key of renderedGroups.keys()) visible += applyGroupFilters(key);
+    const count = [...filters.values()].reduce((total, state) => total + state.badges.size, 0);
+    clearFilters.disabled = !count && !query.trim();
+    clearFilters.title = `Clear all filters${count ? ` (${count} badge filters)` : ""}${query.trim() ? `: ${query.trim()}` : ""}`;
+    $("no-matches").hidden = !query.trim() || !renderedGroups.size || visible > 0;
+}
+function setSourceExpanded(expanded) {
+    if (!expanded && $("source-controls").contains(document.activeElement)) $("toggle-filters").focus();
+    $("source-controls").hidden = !expanded;
+    $("toggle-filters").setAttribute("aria-expanded", String(expanded));
+}
+function shadeRepository(value) {
+    const url = new URL(value.url);
+    const identity = `${url.hostname}${url.pathname.split("/").slice(0, value.sourceKind === "project" ? 5 : 3).join("/")}`.toLowerCase();
+    let hash = 2166136261;
+    for (const character of identity) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
+    const hue = hash % 360;
+    const color = brightness => {
+        const channel = offset => {
+            const k = (offset + hue / 60) % 6;
+            return (255 * brightness * (1 - 0.24 * Math.max(0, Math.min(k, 4 - k, 1)))).toFixed(3);
+        };
+        return `rgb(${[5, 3, 1].map(channel).join(" ")})`;
+    };
+    for (const [name, brightness] of [
+        ["dark-start", 0.075], ["dark-end", 0.15], ["light-start", 0.82], ["light-end", 0.90],
+    ]) document.documentElement.style.setProperty(`--repo-${name}`, color(brightness));
 }
 function setRefreshing(value) {
     refreshing = value;
     document.querySelector("main").setAttribute("aria-busy", String(value));
-    for (const button of refreshButtons) {
-        button.disabled = value;
-        button.setAttribute("aria-busy", String(value));
-    }
+    reload.disabled = value;
+    reload.setAttribute("aria-busy", String(value));
     for (const control of $("source-form").elements) control.disabled = value;
 }
 function render(value) {
@@ -180,15 +204,23 @@ function render(value) {
         return;
     }
     const scopeKey = JSON.stringify([value.url, value.viewer, value.scope, value.itemKinds, value.taskLabel]);
-    if (snapshot?.scopeKey !== scopeKey) { filters.clear(); collapsed.clear(); }
+    if (snapshot?.scopeKey !== scopeKey) {
+        filters.clear();
+        collapsed.clear();
+        query = "";
+        $("ticket-search").value = "";
+    }
     value.scopeKey = scopeKey;
-    const focused = [...renderedGroups].find(([, group]) => group.search === document.activeElement);
-    const selection = focused ? [focused[1].search.selectionStart, focused[1].search.selectionEnd] : null;
+    $("toggle-filters").hidden = false;
+    if (!snapshot) setSourceExpanded(false);
     snapshot = value;
+    shadeRepository(value);
+    $("work-toolbar").hidden = false;
     $("current-scope").textContent = `${value.scopeText} | Refreshed ${new Date(value.updatedAt).toLocaleString()}`;
     $("status-help").hidden = false;
-    refreshButtons.clear();
-    const visibleItems = snapshot.items;
+    const parentUrls = new Set(snapshot.items.filter(item => item.parent).map(item => item.parent.url));
+    const visibleItems = snapshot.items.filter(item =>
+        item.__typename !== "Issue" || item.parent || !parentUrls.has(item.url));
     const tasks = visibleItems.filter(item => item.__typename === "Issue");
     const occurrences = new Map();
     for (const item of tasks) {
@@ -218,29 +250,8 @@ function render(value) {
             });
             const heading = text("summary", "", item.parent ? "epic-heading" : "unparented-heading");
             const parentIdentity = item.parent ? new URL(item.parent.url).pathname.split("/").slice(1, 3).join("/") : "";
-            const name = item.parent ? `${parentIdentity}#${item.parent.number} ${item.parent.title}` : "No parent issue";
-            const state = filtersFor(key);
-            const search = document.createElement("input");
-            search.type = "search";
-            search.className = "group-search";
-            search.placeholder = "Search tickets...";
-            search.setAttribute("aria-label", `Search ${name} by title or description`);
-            search.value = state.query;
-            search.addEventListener("click", event => event.stopPropagation());
-            search.addEventListener("keydown", event => event.stopPropagation());
-            search.addEventListener("input", () => {
-                state.query = search.value;
-                applyGroupFilters(key);
-            });
-            const clear = actionButton(`Clear filters for ${name}`, "M2 3h12L9.5 8.5V13l-3 1V8.5Z", "clear-filters");
-            clear.addEventListener("click", event => {
-                event.preventDefault();
-                event.stopPropagation();
-                state.badges.clear();
-                state.query = "";
-                search.value = "";
-                applyGroupFilters(key);
-            });
+            const title = item.parent?.title.replace(/^\s*🔥\s*Epic\s*:\s*/iu, "").trim();
+            const name = item.parent ? `${parentIdentity}#${item.parent.number} ${title}` : "No parent issue";
             const groupTitle = text("span", name, "group-title");
             if (item.parent?.summary) {
                 const { total, done } = item.parent.summary;
@@ -264,7 +275,7 @@ function render(value) {
                 summary.append(progress);
                 groupTitle.append(summary);
             }
-            heading.append(groupTitle, search, clear, refreshButton());
+            heading.append(groupTitle);
             details.append(heading);
             const list = document.createElement("ul");
             if (item.parent) list.className = "children";
@@ -272,7 +283,7 @@ function render(value) {
             empty.setAttribute("role", "status");
             empty.hidden = true;
             details.append(list, empty);
-            groups.set(key, { details, list, search, clear, empty, entries: [] });
+            groups.set(key, { details, list, empty, entries: [] });
         }
         const row = text("li", "", "item");
         const number = link(item, `${item.repository.nameWithOwner}#${item.number}`);
@@ -296,7 +307,7 @@ function render(value) {
         const badges = descriptors.map(descriptor => {
             const element = badge(descriptor, common.has(descriptor.key), () => {
                 filtersFor(key).badges.set(descriptor.key, descriptor);
-                applyGroupFilters(key);
+                applyFilters();
             }, descriptor.key === nextLabel?.[0]);
             metadata.append(element);
             return { descriptor, element };
@@ -312,13 +323,8 @@ function render(value) {
     const sections = [...groups].filter(([key]) => key !== "").map(([, group]) => group.details);
     if (groups.has("")) sections.unshift(groups.get("").details);
     $("items").replaceChildren(...sections);
-    if (!groups.size) $("items").append(text("p", "No open items.", "empty"), refreshButton());
-    for (const key of groups.keys()) applyGroupFilters(key);
-    if (focused && groups.has(focused[0])) {
-        const search = groups.get(focused[0]).search;
-        search.focus({ preventScroll: true });
-        if (selection.every(value => value !== null)) search.setSelectionRange(...selection);
-    }
+    if (!groups.size) $("items").append(text("p", "No open items.", "empty"));
+    applyFilters();
     $("legend").replaceChildren();
     $("legend").hidden = !common.size;
     if (common.size) {
@@ -349,6 +355,7 @@ async function load(refresh = false, config) {
         const value = await response.json();
         if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
         render(value);
+        if (config) setSourceExpanded(false);
     } catch (error) {
         $("error").textContent = `${error.message}${snapshot ? "\nShowing previously fetched data; it may be stale." : ""}`;
         $("error").hidden = false;
@@ -370,6 +377,22 @@ function changeFontSize(delta) {
 decreaseFont.addEventListener("click", () => changeFontSize(-1));
 increaseFont.addEventListener("click", () => changeFontSize(1));
 $("font-controls").append(decreaseFont, increaseFont);
+
+const reload = refreshButton();
+const clearFilters = actionButton("Clear all filters", "M2 3h12L9.5 8.5V13l-3 1V8.5Z", "clear-filters");
+clearFilters.disabled = true;
+clearFilters.addEventListener("click", () => {
+    filters.clear();
+    query = "";
+    $("ticket-search").value = "";
+    applyFilters();
+});
+$("work-actions").append(clearFilters, reload);
+$("ticket-search").addEventListener("input", () => {
+    query = $("ticket-search").value;
+    applyFilters();
+});
+$("toggle-filters").addEventListener("click", () => setSourceExpanded($("source-controls").hidden));
 
 const events = new EventSource("events");
 events.onmessage = event => {

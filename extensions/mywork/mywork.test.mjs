@@ -192,11 +192,13 @@ async function mountPage(snapshot) {
         replaceChildren(...children) { this.text = ""; this.children = children; }
         setAttribute(name, value) { this.attributes[name] = value; }
         addEventListener(name, handler) { this.handlers[name] = handler; }
+        contains(element) { return this === element || this.children.some(child => child.contains(element)); }
         focus() { document.activeElement = this; }
         setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
     }
     const ids = ["items", "loading", "error", "warning", "main", "legend", "font-controls", "source-form", "source",
-        "scope", "item-kinds", "task-label", "source-options", "context-notice", "current-scope", "status-help"];
+        "scope", "item-kinds", "task-label", "source-options", "context-notice", "current-scope", "status-help",
+        "toggle-filters", "source-controls", "work-toolbar", "work-actions", "ticket-search", "no-matches"];
     const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
     elements["source-form"].elements = [];
     let events;
@@ -206,16 +208,17 @@ async function mountPage(snapshot) {
         createElement: tag => new Element(tag), createElementNS: (namespace, tag) => new Element(tag),
     };
     let response = snapshot;
+    let ok = true;
     const requests = [];
     runInNewContext(await readFile(new URL("page.js", import.meta.url), "utf8"), {
         document, URL, EventSource: class { constructor() { events = this; } },
         fetch: async (url, options) => {
             requests.push({ url, options });
-            return { ok: true, json: async () => response };
+            return { ok, json: async () => response };
         },
     });
     await new Promise(setImmediate);
-    return { elements, document, events, requests, setResponse: value => { response = value; } };
+    return { elements, document, events, requests, setResponse: (value, success = true) => { response = value; ok = success; } };
 }
 
 test("setup never silently loads arbitrary sources and sends explicit form scope", async () => {
@@ -240,13 +243,145 @@ test("renderer keeps root issues, safe host-qualified links, filters and full-pa
     assert.match(group.children[0].textContent, /3 total.*1 closed.*2 open/);
     const row = group.children[1].children[0];
     assert.equal(row.children[0].href, result.items[0].url);
-    const search = group.children[0].children[1];
+    const search = page.elements["ticket-search"];
+    search.focus();
+    search.setSelectionRange(2, 4);
     search.value = "missing"; search.handlers.input();
     assert.equal(row.hidden, true);
+    assert.equal(page.elements["no-matches"].hidden, false);
     page.events.onmessage({ data: JSON.stringify(result) });
-    assert.equal(page.elements.items.children[1].children[0].children[1].value, "missing");
+    assert.equal(search.value, "missing");
+    assert.equal(page.document.activeElement, search);
+    assert.deepEqual([search.selectionStart, search.selectionEnd], [2, 4]);
     assert.equal(page.elements.items.children[1].children[1].children[0].hidden, true);
     const changed = { ...result, scope: "assigned" };
     page.events.onmessage({ data: JSON.stringify(changed) });
-    assert.equal(page.elements.items.children[1].children[0].children[1].value, "");
+    assert.equal(search.value, "");
+    assert.equal(page.elements["no-matches"].hidden, true);
+});
+
+test("source filters collapse after success, reopen accessibly and remain open on load failure", async () => {
+    const page = await mountPage({ setup: true, defaults: { sources: [source], source } });
+    const controls = page.elements["source-controls"];
+    const toggle = page.elements["toggle-filters"];
+    assert.notEqual(controls.hidden, true);
+    page.setResponse({ error: "Read failed" }, false);
+    await page.elements["source-form"].handlers.submit({ preventDefault() {} });
+    assert.notEqual(controls.hidden, true);
+    assert.match(page.elements.error.textContent, /Read failed/);
+    const result = await loadWork(config, fixtureRun([]));
+    page.setResponse(result);
+    await page.elements["source-form"].handlers.submit({ preventDefault() {} });
+    assert.equal(controls.hidden, true);
+    assert.equal(toggle.hidden, false);
+    assert.equal(toggle.attributes["aria-expanded"], "false");
+    assert.equal(page.elements["work-toolbar"].hidden, false);
+    toggle.handlers.click();
+    assert.equal(controls.hidden, false);
+    assert.equal(toggle.attributes["aria-expanded"], "true");
+    page.events.onmessage({ data: JSON.stringify(result) });
+    assert.equal(controls.hidden, false, "refresh must not close manually expanded controls");
+    await page.elements["source-form"].handlers.submit({ preventDefault() {} });
+    assert.equal(controls.hidden, true);
+});
+
+test("unparented rows omit only issues already represented by a native parent header", async () => {
+    const result = await loadWork({ ...config, scope: "all" }, fixtureRun([issue("1"), issue("2"), issue("3")]));
+    const [parent, child, standalone] = result.items;
+    parent.title = "🔥 Epic: Parent";
+    standalone.title = "🔥 Epic: Standalone";
+    child.parent = { ...parent, summary: { total: 4, done: 2 } };
+    result.items.push({ ...parent, id: "other-repo-parent", url: "https://github.example.com/other/repo/issues/1",
+        repository: { nameWithOwner: "other/repo" } });
+    const page = await mountPage(result);
+    const [unparented, epic] = page.elements.items.children;
+    assert.deepEqual(unparented.children[1].children.map(row => row.children[0].href),
+        [standalone.url, "https://github.example.com/other/repo/issues/1"]);
+    assert.match(epic.children[0].textContent, /#1 Parent.*4 total.*2 closed.*2 open/);
+    assert.equal(epic.children[1].children.length, 1);
+    result.items = [parent];
+    page.events.onmessage({ data: JSON.stringify(result) });
+    assert.equal(page.elements.items.children[0].children[1].children[0].children[0].href, parent.url,
+        "parents without a rendered child group must remain visible");
+});
+
+test("one header search and clear button filter across groups without repeating header actions", async () => {
+    const result = await loadWork({ ...config, scope: "all" }, fixtureRun([issue("1"), issue("2"), issue("3")]));
+    result.items[0].parent = { id: "parent", number: 9, title: "Parent", url: `${source}/issues/9` };
+    result.items[1].body = "Unique root description";
+    result.items[2].body = "Different description";
+    result.items[2].labels = [];
+    const page = await mountPage(result);
+    const [root, parent] = page.elements.items.children;
+    assert.equal(parent.children[0].children.length, 1, "epic header contains only its title and totals");
+    const search = page.elements["ticket-search"];
+    search.value = "UNIQUE ROOT"; search.handlers.input();
+    assert.equal(parent.hidden, true);
+    assert.equal(root.children[1].children[0].hidden, false);
+    assert.equal(root.children[1].children[1].hidden, true);
+    search.value = ""; search.handlers.input();
+    assert.equal(parent.hidden, false);
+    for (const group of [root, parent]) {
+        const label = group.children[1].children[0].children[1].children[1].children.at(-1);
+        label.handlers.click();
+        assert.equal(label.attributes["aria-pressed"], "true");
+    }
+    assert.equal(root.children[1].children[1].hidden, true);
+    const [clear, reload] = page.elements["work-actions"].children;
+    assert.equal(clear.disabled, false);
+    search.value = "Issue"; search.handlers.input();
+    clear.handlers.click();
+    assert.equal(clear.disabled, true);
+    assert.equal(search.value, "");
+    assert.equal(root.children[1].children[1].hidden, false);
+    for (const group of [root, parent]) {
+        assert.equal(group.children[1].children[0].children[1].children[1].children.at(-1).attributes["aria-pressed"], "false");
+    }
+    page.setResponse({ error: "Read unavailable" }, false);
+    search.value = "unmatched"; search.handlers.input();
+    await reload.handlers.click({ preventDefault() {}, stopPropagation() {} });
+    assert.equal(page.requests.at(-1).url, "refresh");
+    assert.match(page.elements.error.textContent, /previously fetched data/);
+    assert.equal(search.value, "unmatched");
+    assert.equal(reload.disabled, false);
+});
+
+test("Epic header display removes the fire Epic prefix with optional whitespace, without changing titles", async () => {
+    const titles = ["🔥 Epic: Search", "🔥Epic:Search", " 🔥  Epic :  Search  ", "🔥 Epic:Search",
+        "🔥Epic : Search", "Ordinary Epic: Search", "Search 🔥 Epic: elsewhere"];
+    const result = await loadWork(config, fixtureRun(titles.map((_, index) => issue(String(index + 1)))));
+    result.items.forEach((item, index) => {
+        item.parent = { id: `parent${index}`, number: index + 10, title: titles[index], url: `${source}/issues/${index + 10}` };
+    });
+    const page = await mountPage(result);
+    page.elements.items.children.forEach((group, index) => {
+        const expected = index < 5 ? "Search" : titles[index];
+        assert.equal(group.children[0].children[0].textContent, `acme/widget#${index + 10} ${expected}`);
+    });
+    assert.deepEqual(result.items.map(item => item.parent.title), titles);
+});
+
+test("repository shading changes only HSV hue and keeps fixed dark-to-light brightness stops", async () => {
+    const result = await loadWork(config, fixtureRun([]));
+    const page = await mountPage(result);
+    const style = page.document.documentElement.style;
+    const colors = () => ["dark-start", "dark-end", "light-start", "light-end"].map(name =>
+        style[`--repo-${name}`].match(/[\d.]+/g).map(Number));
+    const original = colors();
+    const verifyStops = values => values.forEach((channels, index) => {
+        const max = Math.max(...channels), min = Math.min(...channels);
+        assert(Math.abs((max - min) / max - 0.24) < 0.0001);
+        assert(Math.abs(max / 255 - [0.075, 0.15, 0.82, 0.90][index]) < 0.00001);
+    });
+    verifyStops(original);
+    page.events.onmessage({ data: JSON.stringify({ ...result, url: source.toUpperCase() }) });
+    assert.deepEqual(colors(), original, "repository identity is case-insensitive");
+    page.events.onmessage({ data: JSON.stringify({ ...result, url: "https://github.example.com/acme/another" }) });
+    verifyStops(colors());
+    assert.notDeepEqual(colors(), original);
+    const project = { ...result, sourceKind: "project", url: "https://github.example.com/orgs/acme/projects/2/views/1" };
+    page.events.onmessage({ data: JSON.stringify(project) });
+    const projectColors = colors();
+    page.events.onmessage({ data: JSON.stringify({ ...project, url: project.url.replace("views/1", "views/3") }) });
+    assert.deepEqual(colors(), projectColors, "changing a view must not change Project shading");
 });
