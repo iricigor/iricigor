@@ -133,7 +133,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 .item {
   position: relative;
   display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 7px;
-  padding: var(--canvas-row-spacing) 10px; border-bottom: 1px solid color-mix(in srgb, var(--canvas-border) 55%, transparent);
+  padding: calc(var(--canvas-row-spacing) / 2) 10px; border-bottom: 1px solid color-mix(in srgb, var(--canvas-border) 55%, transparent);
   border-radius: 5px;
 }
 .item[data-last-visible="true"] { border-bottom-color: transparent; }
