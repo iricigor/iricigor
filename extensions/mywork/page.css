@@ -7,7 +7,8 @@
   --canvas-border: var(--border-color-default, #d1d9e0);
   --canvas-accent: var(--true-color-blue, #0969da);
   --canvas-font-size: 13px;
-  --canvas-row-spacing: clamp(2px, calc(8px + (var(--canvas-font-size) - 13px) * 2), 8px);
+  /* Keep every My Work change in sync in both the installed user profile and iricigor/iricigor. */
+  --canvas-row-spacing: clamp(1px, calc(4px + (var(--canvas-font-size) - 13px)), 4px);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
